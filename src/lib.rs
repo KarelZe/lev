@@ -833,6 +833,11 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
             return mbleven_in::<K::Isa, _, _>(a, b, ub);
         }
     }
+    if K::DIAGONAL && a.len() > SMALL_BAND_MAX_M {
+        if let Some(d) = diagonal_transition(a, b) {
+            return d;
+        }
+    }
     if a.len() <= 64 {
         if ASCII {
             kernels::word_u8::<K, 128>(a, b)
@@ -1182,6 +1187,11 @@ fn compute_sorted<K: Kernel, T: CodeUnit>(a: &[T], b: &[T]) -> usize {
             return mbleven_in::<K::Isa, _, _>(a, b, ub);
         }
     }
+    if K::DIAGONAL && a.len() > SMALL_BAND_MAX_M {
+        if let Some(d) = diagonal_transition(a, b) {
+            return d;
+        }
+    }
     if a.len() <= 64 {
         hyrro_64_hash::<K, _, _>(a, b)
     } else {
@@ -1214,6 +1224,102 @@ fn compute_sorted_mixed<K: Kernel, T1: CodeUnit, T2: CodeUnit>(a: &[T1], b: &[T2
     } else {
         hyrro_multiword_hash::<K, _, _>(a, b)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Diagonal transition (long similar pairs)
+// ---------------------------------------------------------------------------
+
+/// Largest edit budget of [`diagonal_transition`].
+const DT_MAX_E: usize = 256;
+
+/// Length of the common prefix of same-kind `a` and `b`, in code units.
+/// Most extensions of [`diagonal_transition`] stop within a few units, so
+/// the first 8 bytes take one compare before the block scan.
+#[inline(always)]
+fn extend<T: CodeUnit>(a: &[T], b: &[T]) -> usize {
+    let size = std::mem::size_of::<T>();
+    let (a, b) = (as_bytes(a), as_bytes(b));
+    if let (Some(x), Some(y)) = (a.first_chunk::<8>(), b.first_chunk::<8>()) {
+        let diff = u64::from_le_bytes(*x) ^ u64::from_le_bytes(*y);
+        if diff != 0 {
+            return (diff.trailing_zeros() / 8) as usize / size;
+        }
+    }
+    common_prefix_bytes(a, b) / size
+}
+
+/// Exact Levenshtein distance of `short` and `long` (`0 < m <= n`) by
+/// diagonal transition (Landau and Vishkin 1989, Ukkonen 1985) when it is at
+/// most a budget `e_max` of about `sqrt(2n)` edits, else `None`.
+///
+/// For `e = 0, 1, ...` it keeps, per diagonal `k = j - i`, the furthest row
+/// reachable with `e` edits: the best of a substitution, an insertion and a
+/// deletion from row `e - 1`, then extended along matching units.  The pair
+/// is done when diagonal `s = n - m` reaches row `m`, so the result is exact.
+/// Only diagonals with `e + |k - s| <= e_max` run: an optimal path of cost
+/// `d <= e_max` needs at least `|k - s|` more edits from diagonal `k`, so it
+/// never leaves them.  The work is about `(d + 1)^2` cells instead of the
+/// band kernels' blocks for each of the `n` columns, without a peq table.
+///
+/// Gives up (`None`) when the distance exceeds the budget, when the furthest
+/// row so far projects to more than twice the budget, or when the
+/// extensions have compared more than `4n` units (periodic strings extend
+/// many diagonals far).
+#[inline(never)]
+fn diagonal_transition<T: CodeUnit>(short: &[T], long: &[T]) -> Option<usize> {
+    const NEG: isize = isize::MIN / 4;
+    const LEN: usize = 2 * DT_MAX_E + 5;
+    let (m, n) = (short.len(), long.len());
+    debug_assert!(0 < m && m <= n);
+    let e_max = (2 * n).isqrt().min(DT_MAX_E);
+    let s = n - m;
+    if s > e_max {
+        return None;
+    }
+    let (mi, ni, si) = (m as isize, n as isize, s as isize);
+    // Diagonal k lives at index k + off; every row reads its neighbours.
+    let off = e_max as isize + 2;
+    let (mut prev, mut cur) = ([NEG; LEN], [NEG; LEN]);
+    let mut budget = 4 * n;
+    let r0 = extend(short, long);
+    if s == 0 && r0 == m {
+        return Some(0);
+    }
+    prev[off as usize] = r0 as isize;
+    for e in 1..=e_max {
+        let (ei, rest) = (e as isize, (e_max - e) as isize);
+        let (lo, hi) = ((-ei).max(si - rest), ei.min(si + rest));
+        let mut reach = 0isize;
+        for k in lo..=hi {
+            let i = (k + off) as usize;
+            let end = mi.min(ni - k);
+            let mut r = (prev[i] + 1).max(prev[i - 1]).max(prev[i + 1] + 1).min(end);
+            if r < (-k).max(0) {
+                cur[i] = NEG;
+                continue;
+            }
+            if r < end {
+                let x = extend(&short[r as usize..], &long[(r + k) as usize..]);
+                budget = budget.checked_sub(x)?;
+                r += x as isize;
+            }
+            if k == si && r == mi {
+                return Some(e);
+            }
+            reach = reach.max(r);
+            cur[i] = r;
+        }
+        // Next row reads diagonals lo - 2 ..= hi + 2 of this one.
+        let (l, h) = ((lo + off) as usize, (hi + off) as usize);
+        cur[l - 2..l].fill(NEG);
+        cur[h + 1..=h + 2].fill(NEG);
+        if e >= 4 && e * m > 2 * e_max * reach.max(1) as usize {
+            return None;
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -1434,6 +1540,10 @@ trait Kernel {
     /// [`kernels::small_band`]; it is Levenshtein-specific.
     const SMALL_BAND: bool;
 
+    /// Whether patterns above [`SMALL_BAND_MAX_M`] first try
+    /// [`diagonal_transition`]; it is Levenshtein-specific.
+    const DIAGONAL: bool;
+
     /// Single-word kernel (`m <= 64`).
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize;
 
@@ -1463,6 +1573,8 @@ impl<X: Isa> Kernel for Lev<X> {
     const MBLEVEN: bool = true;
 
     const SMALL_BAND: bool = true;
+
+    const DIAGONAL: bool = true;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
@@ -1506,6 +1618,8 @@ impl<X: Isa> Kernel for Lcs<X> {
     const MBLEVEN: bool = false;
 
     const SMALL_BAND: bool = false;
+
+    const DIAGONAL: bool = false;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
@@ -2423,6 +2537,91 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// [`diagonal_transition`] against the DP oracle on long pairs: DNA,
+    /// ASCII, CJK (UCS-2) and periodic strings, distances from 1 to past the
+    /// budget, and length differences around it.  A result must be exact;
+    /// giving up is allowed, except on small distances of non-periodic
+    /// strings, where the fast path must fire.
+    #[test]
+    fn diagonal_transition_matches_oracle() {
+        let cjk: Vec<char> = (0..40)
+            .map(|i| char::from_u32(0x4E00 + i).unwrap())
+            .collect();
+        let mut state = 704;
+        let mut fired = 0;
+        for n in [705usize, 1100, 1500] {
+            let e_max = (2 * n).isqrt();
+            for (name, periodic) in [
+                ("dna", false),
+                ("ascii", false),
+                ("cjk", false),
+                ("ab", true),
+            ] {
+                for d in [
+                    1,
+                    2,
+                    3,
+                    5,
+                    8,
+                    13,
+                    34,
+                    e_max - 1,
+                    e_max,
+                    e_max + 1,
+                    2 * e_max,
+                ] {
+                    let a: Vec<char> = match name {
+                        "dna" => rand_string(&mut state, n, b"acgt").chars().collect(),
+                        "ascii" => rand_string(&mut state, n, b"abcdefghijklmnopqrstuvwxyz")
+                            .chars()
+                            .collect(),
+                        "cjk" => (0..n).map(|_| cjk[lcg(&mut state) % cjk.len()]).collect(),
+                        _ => "ab".repeat(n / 2).chars().collect(),
+                    };
+                    let mut b = a.clone();
+                    for _ in 0..d {
+                        let i = lcg(&mut state) % b.len();
+                        match lcg(&mut state) % 3 {
+                            0 => b[i] = a[lcg(&mut state) % a.len()],
+                            1 => b.insert(i, a[lcg(&mut state) % a.len()]),
+                            _ => drop(b.remove(i)),
+                        }
+                    }
+                    // Length differences up to past the budget.
+                    let tail = lcg(&mut state) % (e_max + 3);
+                    if d == e_max {
+                        b.extend((0..tail).map(|_| a[lcg(&mut state) % a.len()]));
+                    }
+                    let expected = naive(&a, &b);
+                    let (sa, sb): (String, String) = (a.iter().collect(), b.iter().collect());
+                    check(&sa, &sb, expected);
+                    let (s, l) = if a.len() <= b.len() {
+                        (&a, &b)
+                    } else {
+                        (&b, &a)
+                    };
+                    let got = if name == "cjk" {
+                        let units = |v: &[char]| v.iter().map(|&c| c as u16).collect::<Vec<u16>>();
+                        diagonal_transition(&units(s), &units(l))
+                    } else {
+                        let bytes = |v: &[char]| v.iter().map(|&c| c as u8).collect::<Vec<u8>>();
+                        diagonal_transition(&bytes(s), &bytes(l))
+                    };
+                    if let Some(got) = got {
+                        assert_eq!(got, expected, "{name} n={n} d={d}");
+                        fired += 1;
+                    } else {
+                        assert!(
+                            periodic || expected > 8,
+                            "{name} n={n} d={d}: gave up at {expected}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(fired > 40, "the fast path fired only {fired} times");
     }
 
     /// Exhaustive pipeline check: every pair of strings over {a, b, c} up to
