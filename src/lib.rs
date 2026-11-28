@@ -1251,7 +1251,8 @@ fn extend<T: CodeUnit>(a: &[T], b: &[T]) -> usize {
 
 /// Exact Levenshtein distance of `short` and `long` (`0 < m <= n`) by
 /// diagonal transition (Landau and Vishkin 1989, Ukkonen 1985) when it is at
-/// most a budget `e_max` of about `sqrt(2n)` edits, else `None`.
+/// most a budget `e_max` of `2 sqrt(n)` edits (at most [`DT_MAX_E`]), else
+/// `None`.
 ///
 /// For `e = 0, 1, ...` it keeps, per diagonal `k = j - i`, the furthest row
 /// reachable with `e` edits: the best of a substitution, an insertion and a
@@ -1273,7 +1274,7 @@ fn diagonal_transition<T: CodeUnit>(short: &[T], long: &[T]) -> Option<usize> {
     const LEN: usize = 2 * DT_MAX_E + 5;
     let (m, n) = (short.len(), long.len());
     debug_assert!(0 < m && m <= n);
-    let e_max = (2 * n).isqrt().min(DT_MAX_E);
+    let e_max = (4 * n).isqrt().min(DT_MAX_E);
     let s = n - m;
     if s > e_max {
         return None;
@@ -2557,7 +2558,7 @@ mod tests {
         let mut state = 704;
         let mut fired = 0;
         for n in [705usize, 1100, 1500] {
-            let e_max = (2 * n).isqrt();
+            let e_max = (4 * n).isqrt();
             for (name, periodic) in [
                 ("dna", false),
                 ("ascii", false),
