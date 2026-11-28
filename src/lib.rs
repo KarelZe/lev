@@ -865,12 +865,12 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
 ///   halves there.
 #[inline(always)]
 fn transpose_pays<K: Kernel, const ASCII: bool>(m: usize, n: usize) -> bool {
-    let tm = if ASCII {
-        K::TRANSPOSE_M
+    let (near, far) = if ASCII {
+        (K::TRANSPOSE_M, K::TRANSPOSE_FAR_M)
     } else {
-        K::TRANSPOSE_M / 2
+        (K::TRANSPOSE_M / 2, K::TRANSPOSE_FAR_M / 2)
     };
-    n >= m + 4 && (n <= 64 || n <= 64 * MAX_W && (m <= tm || m <= 2 * tm && n >= 4 * m))
+    n >= m + 4 && (n <= 64 || n <= 64 * MAX_W && (m <= near || m <= far && n >= 4 * m))
 }
 
 /// Distance with the longer string `long` (at most `64 * MAX_W` chars) in the
@@ -1484,9 +1484,12 @@ trait Kernel {
     const SMALL_BAND: bool;
 
     /// Longest ASCII pattern that [`transpose_pays`] swaps against any text
-    /// of 65-512 chars (half for other bytes); patterns up to twice as long
-    /// swap against texts at least 4 times their length.
+    /// of 65-512 chars (half for other bytes).
     const TRANSPOSE_M: usize;
+
+    /// Longest ASCII pattern that [`transpose_pays`] swaps against a text of
+    /// 65-512 chars at least 4 times its length (half for other bytes).
+    const TRANSPOSE_FAR_M: usize;
 
     /// Single-word kernel (`m <= 64`).
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize;
@@ -1519,6 +1522,8 @@ impl<X: Isa> Kernel for Lev<X> {
     const SMALL_BAND: bool = true;
 
     const TRANSPOSE_M: usize = 32;
+
+    const TRANSPOSE_FAR_M: usize = 64;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
@@ -1564,8 +1569,12 @@ impl<X: Isa> Kernel for Lcs<X> {
     const SMALL_BAND: bool = false;
 
     // The single-word LCS step is cheaper than the Levenshtein one, so
-    // fewer columns save less against the multi-word setup.
+    // fewer columns save less against the multi-word setup.  Against texts
+    // 4 times longer, m = 24-32 gained 2-13% on Apple M2 but lost 2-4% on
+    // Neoverse N2 and 5-9% on the linux-x86-64 CI runner.
     const TRANSPOSE_M: usize = 16;
+
+    const TRANSPOSE_FAR_M: usize = 16;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
