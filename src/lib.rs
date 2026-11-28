@@ -1263,9 +1263,10 @@ fn extend<T: CodeUnit>(a: &[T], b: &[T]) -> usize {
 /// band kernels' blocks for each of the `n` columns, without a peq table.
 ///
 /// Gives up (`None`) when the distance exceeds the budget, when the furthest
-/// row so far projects to more than twice the budget, or when the
-/// extensions have compared more than `4n` units (periodic strings extend
-/// many diagonals far).
+/// row so far projects to more than the budget (twice it for the first
+/// quarter of the budget, 1.1 times after), or when the extensions have
+/// compared more than `4n` units (periodic strings extend many diagonals
+/// far).
 #[inline(never)]
 fn diagonal_transition<T: CodeUnit>(short: &[T], long: &[T]) -> Option<usize> {
     const NEG: isize = isize::MIN / 4;
@@ -1280,7 +1281,8 @@ fn diagonal_transition<T: CodeUnit>(short: &[T], long: &[T]) -> Option<usize> {
     let (mi, ni, si) = (m as isize, n as isize, s as isize);
     // Diagonal k lives at index k + off; every row reads its neighbours.
     let off = e_max as isize + 2;
-    let (mut prev, mut cur) = ([NEG; LEN], [NEG; LEN]);
+    let (mut rows_a, mut rows_b) = ([NEG; LEN], [NEG; LEN]);
+    let (mut prev, mut cur) = (&mut rows_a, &mut rows_b);
     let mut budget = 4 * n;
     let r0 = extend(short, long);
     if s == 0 && r0 == m {
@@ -1314,7 +1316,10 @@ fn diagonal_transition<T: CodeUnit>(short: &[T], long: &[T]) -> Option<usize> {
         let (l, h) = ((lo + off) as usize, (hi + off) as usize);
         cur[l - 2..l].fill(NEG);
         cur[h + 1..=h + 2].fill(NEG);
-        if e >= 4 && e * m > 2 * e_max * reach.max(1) as usize {
+        // Projected distance `e * m / reach` against the budget, with slack
+        // while few edits make the projection noisy.
+        let slack = if 4 * e < e_max { 20 } else { 11 };
+        if e >= 4 && 10 * e * m > slack * e_max * reach.max(1) as usize {
             return None;
         }
         std::mem::swap(&mut prev, &mut cur);
