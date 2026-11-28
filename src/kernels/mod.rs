@@ -219,8 +219,7 @@ pub(crate) fn myers_step(eq: u64, vp: u64, vn: u64) -> (u64, u64) {
 /// The chain-5 forms that [`myers_step`] selects on AArch64 take up to 3 more
 /// integer ops, which compete with the mask computation: on an M2 Pro the
 /// Apple form is 5-7% slower in `tiny_n` and up to 4% in `tiny_swar`, but
-/// faster where the mask is loaded or computed on the vector units (see
-/// `experiments/results.jsonl`).
+/// faster where the mask is loaded or computed on the vector units (#289).
 #[inline(always)]
 pub(crate) fn myers_step_few_ops(eq: u64, vp: u64, vn: u64) -> (u64, u64) {
     #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]

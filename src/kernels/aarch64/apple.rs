@@ -20,10 +20,9 @@ use crate::kernels::{delta, EDGE_ROW0};
 /// `eq`.  On an M2 Pro the column loop is bound less by the chain than by
 /// the ops that become ready in the same cycle as the critical ones and by
 /// program order, so the instructions are in order of readiness, with the
-/// ops that have slack (`m`, `A`, `xn`) last in their cycle.  The latency
-/// probe in `experiments/latprobe` scores this block (`chain5_ge`) at 5.9
-/// cycles per column with `eq` from a table, [`myers_step_chain6`] at 6.55
-/// (see `experiments/results.jsonl`).  Loops that compute the match masks
+/// ops that have slack (`m`, `A`, `xn`) last in their cycle.  In a latency
+/// probe with `eq` from a table this block takes 5.9 cycles per column,
+/// [`myers_step_chain6`] 6.55 (#289).  Loops that compute the match masks
 /// with integer ops take [`myers_step_chain6`] instead (see
 /// [`crate::kernels::myers_step_few_ops`]).
 #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
