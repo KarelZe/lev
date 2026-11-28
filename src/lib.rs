@@ -823,6 +823,9 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
     if a.is_empty() {
         return b.len();
     }
+    if transpose_pays(a.len(), b.len()) {
+        return transposed_u8::<K, ASCII>(a, b);
+    }
     if a.len() <= TINY_M {
         return hyrro_64_tiny::<K, _, _>(a, b);
     }
@@ -845,6 +848,37 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
         } else {
             hyrro_multiword_direct::<K, 256, _, _>(a, b)
         }
+    }
+}
+
+/// Whether a byte pair with a pattern of `m` chars and a text of `n >= m`
+/// runs faster with the roles swapped (see [`transposed_u8`]).
+#[inline(always)]
+fn transpose_pays(m: usize, n: usize) -> bool {
+    n > m && n <= 64 * MAX_W
+}
+
+/// Distance with the longer string `long` (at most `64 * MAX_W` chars) in the
+/// bit vectors and the shorter `short` as the text: `short.len()` columns
+/// instead of `long.len()`.  Levenshtein and LCS are symmetric, and the
+/// kernels' `D(m, n) = n + sum of the vertical deltas` holds for any text
+/// length, so only the bands, which assume a text at least as long as the
+/// pattern, are skipped.
+#[inline(always)]
+fn transposed_u8<K: Kernel, const ASCII: bool>(short: &[u8], long: &[u8]) -> usize {
+    debug_assert!(short.len() < long.len() && long.len() <= 64 * MAX_W);
+    if long.len() <= TINY_M {
+        hyrro_64_tiny::<K, _, _>(long, short)
+    } else if long.len() <= 64 {
+        if ASCII {
+            kernels::word_u8::<K, 128>(long, short)
+        } else {
+            kernels::word_u8::<K, 256>(long, short)
+        }
+    } else if ASCII {
+        hyrro_multiword_transposed::<K, 128>(long, short)
+    } else {
+        hyrro_multiword_transposed::<K, 256>(long, short)
     }
 }
 
@@ -1608,16 +1642,39 @@ fn hyrro_multiword_direct<K: Kernel, const ROWS: usize, T1: CodeUnit, T2: CodeUn
             kernels::x86_64::v2::hyrro_multiword_direct::<K, ROWS, T1, T2>(short, long)
         };
     }
-    hyrro_multiword_direct_body::<K, ROWS, T1, T2>(short, long)
+    hyrro_multiword_direct_body::<K, ROWS, true, T1, T2>(short, long)
 }
 
-/// The body of [`hyrro_multiword_direct`].
+/// [`hyrro_multiword_direct`] for a byte pattern of 65-512 chars that is
+/// the longer string of the pair (see [`transposed_u8`]): no bands, which
+/// assume a text at least as long as the pattern.
+#[inline(never)]
+fn hyrro_multiword_transposed<K: Kernel, const ROWS: usize>(pattern: &[u8], text: &[u8]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    if K::Isa::X86_64_V2 {
+        // SAFETY: the CPU runs `K::Isa` (see `Isa`).
+        return unsafe {
+            kernels::x86_64::v2::hyrro_multiword_transposed::<K, ROWS>(pattern, text)
+        };
+    }
+    hyrro_multiword_direct_body::<K, ROWS, false, u8, u8>(pattern, text)
+}
+
+/// The body of [`hyrro_multiword_direct`] and, with `BANDS = false`, of
+/// [`hyrro_multiword_transposed`].
 #[inline(always)]
-fn hyrro_multiword_direct_body<K: Kernel, const ROWS: usize, T1: CodeUnit, T2: CodeUnit>(
+fn hyrro_multiword_direct_body<
+    K: Kernel,
+    const ROWS: usize,
+    const BANDS: bool,
+    T1: CodeUnit,
+    T2: CodeUnit,
+>(
     short: &[T1],
     long: &[T2],
 ) -> usize {
     debug_assert!(short.len() > 64);
+    debug_assert!(BANDS || short.len() <= 64 * MAX_W);
     let m = short.len();
     let w = m.div_ceil(64);
 
@@ -1634,12 +1691,14 @@ fn hyrro_multiword_direct_body<K: Kernel, const ROWS: usize, T1: CodeUnit, T2: C
                         .get_unchecked_mut(i / 64) |= 1u64 << (i % 64);
                 }
             }
-            // SAFETY: direct_row < ROWS, the table's row count.
-            let band = unsafe {
-                small_bands::<K, _, _>(peq.as_flattened(), $W, m, long, direct_row::<T2, ROWS>)
-            };
-            if let Some(d) = band {
-                return d;
+            if BANDS {
+                // SAFETY: direct_row < ROWS, the table's row count.
+                let band = unsafe {
+                    small_bands::<K, _, _>(peq.as_flattened(), $W, m, long, direct_row::<T2, ROWS>)
+                };
+                if let Some(d) = band {
+                    return d;
+                }
             }
             K::words::<$W, _>(
                 m,
@@ -2420,6 +2479,38 @@ mod tests {
                     );
                     let (sa, sb): (String, String) = (a.iter().collect(), b.iter().collect());
                     check(&sa, &sb, naive(&a, &b));
+                }
+            }
+        }
+    }
+
+    /// Byte pairs around every length boundary of [`transposed_u8`] (tiny,
+    /// one word, 2-8 words) and of the kernels it replaces, as unrelated and
+    /// as similar pairs, over ASCII and Latin-1: both metrics and both
+    /// argument orders against the DP oracles.
+    #[test]
+    fn transposed_u8_matches_oracle() {
+        const SHORT: [usize; 15] = [1, 2, 3, 5, 8, 12, 16, 17, 24, 31, 32, 33, 48, 63, 64];
+        const LONG: [usize; 17] = [
+            2, 9, 16, 17, 33, 63, 64, 65, 96, 127, 128, 129, 255, 256, 257, 511, 512,
+        ];
+        let latin1: Vec<u8> = (0xC0..=0xCF).chain(b"ab".iter().copied()).collect();
+        let mut state = 289;
+        for alpha in [&b"abcd"[..], &b"abcdefghijklmnopqrstuvwxyz"[..], &latin1] {
+            for m in SHORT {
+                for n in LONG.into_iter().filter(|&n| n > m) {
+                    let a = rand_string(&mut state, m, alpha);
+                    let unrelated = rand_string(&mut state, n, alpha);
+                    // A copy of `a` inside a longer text, with a few edits.
+                    let pad = rand_string(&mut state, n - m, alpha);
+                    let similar = mutate(&mut state, &(pad.clone() + &a), m / 8, alpha);
+                    for b in [unrelated, similar] {
+                        let (ac, bc): (Vec<char>, Vec<char>) =
+                            (a.chars().collect(), b.chars().collect());
+                        check(&a, &b, naive(&ac, &bc));
+                        assert_eq!(indel(&a, &b), naive_indel(&ac, &bc), "indel ({a:?}, {b:?})");
+                        assert_eq!(indel(&b, &a), naive_indel(&ac, &bc), "indel ({b:?}, {a:?})");
+                    }
                 }
             }
         }
