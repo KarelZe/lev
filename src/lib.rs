@@ -823,7 +823,7 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
     if a.is_empty() {
         return b.len();
     }
-    if transpose_pays(a.len(), b.len()) {
+    if transpose_pays::<K, ASCII>(a.len(), b.len()) {
         return transposed_u8::<K, ASCII>(a, b);
     }
     if a.len() <= TINY_M {
@@ -852,10 +852,25 @@ fn compute_u8<K: Kernel, const ASCII: bool>(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// Whether a byte pair with a pattern of `m` chars and a text of `n >= m`
-/// runs faster with the roles swapped (see [`transposed_u8`]).
+/// runs faster for kernel `K` with the roles swapped (see
+/// [`transposed_u8`]).  Measured on batches of distinct pairs on Apple M2:
+///
+/// - Up to 64 chars both orientations run one word, so fewer columns win,
+///   by 0.25-0.92 of the time.  Pairs whose lengths differ by at most 3
+///   gain little and are where [`mbleven`] runs, so they keep their path.
+/// - Beyond, the swapped pair pays for a 2-8-word table and kernel, which
+///   shorter patterns repay: `distance` at m <= 32 runs 0.38-1.00 of the
+///   time on ASCII, but m = 48-64 against 65-96 chars up to 1.5 times it.
+///   Non-ASCII tables have 256 rows instead of 128, so the pattern limit
+///   halves there.
 #[inline(always)]
-fn transpose_pays(m: usize, n: usize) -> bool {
-    n > m && n <= 64 * MAX_W
+fn transpose_pays<K: Kernel, const ASCII: bool>(m: usize, n: usize) -> bool {
+    let tm = if ASCII {
+        K::TRANSPOSE_M
+    } else {
+        K::TRANSPOSE_M / 2
+    };
+    n >= m + 4 && (n <= 64 || n <= 64 * MAX_W && (m <= tm || m <= 2 * tm && n >= 4 * m))
 }
 
 /// Distance with the longer string `long` (at most `64 * MAX_W` chars) in the
@@ -1468,6 +1483,11 @@ trait Kernel {
     /// [`kernels::small_band`]; it is Levenshtein-specific.
     const SMALL_BAND: bool;
 
+    /// Longest ASCII pattern that [`transpose_pays`] swaps against any text
+    /// of 65-512 chars (half for other bytes); patterns up to twice as long
+    /// swap against texts at least 4 times their length.
+    const TRANSPOSE_M: usize;
+
     /// Single-word kernel (`m <= 64`).
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize;
 
@@ -1497,6 +1517,8 @@ impl<X: Isa> Kernel for Lev<X> {
     const MBLEVEN: bool = true;
 
     const SMALL_BAND: bool = true;
+
+    const TRANSPOSE_M: usize = 32;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
@@ -1540,6 +1562,10 @@ impl<X: Isa> Kernel for Lcs<X> {
     const MBLEVEN: bool = false;
 
     const SMALL_BAND: bool = false;
+
+    // The single-word LCS step is cheaper than the Levenshtein one, so
+    // fewer columns save less against the multi-word setup.
+    const TRANSPOSE_M: usize = 16;
 
     #[inline(always)]
     fn word<I: Iterator<Item = u64>>(m: usize, n: usize, pm_iter: I) -> usize {
@@ -2507,9 +2533,27 @@ mod tests {
                     for b in [unrelated, similar] {
                         let (ac, bc): (Vec<char>, Vec<char>) =
                             (a.chars().collect(), b.chars().collect());
-                        check(&a, &b, naive(&ac, &bc));
-                        assert_eq!(indel(&a, &b), naive_indel(&ac, &bc), "indel ({a:?}, {b:?})");
-                        assert_eq!(indel(&b, &a), naive_indel(&ac, &bc), "indel ({b:?}, {a:?})");
+                        let (lev, ind) = (naive(&ac, &bc), naive_indel(&ac, &bc));
+                        check(&a, &b, lev);
+                        assert_eq!(indel(&a, &b), ind, "indel ({a:?}, {b:?})");
+                        assert_eq!(indel(&b, &a), ind, "indel ({b:?}, {a:?})");
+                        // The swapped kernels whatever the gate decides, on
+                        // the pairs within their contract (edits can make
+                        // `similar` the shorter string or longer than 512).
+                        let bytes = |s: &[char]| s.iter().map(|&c| c as u8).collect::<Vec<u8>>();
+                        let (mut sb, mut lb) = (bytes(&ac), bytes(&bc));
+                        if sb.len() > lb.len() {
+                            std::mem::swap(&mut sb, &mut lb);
+                        }
+                        if sb.len() == lb.len() || lb.len() > 64 * MAX_W {
+                            continue;
+                        }
+                        if sb.is_ascii() && lb.is_ascii() {
+                            assert_eq!(transposed_u8::<Lev, true>(&sb, &lb), lev, "({a:?}, {b:?})");
+                            assert_eq!(transposed_u8::<Lcs, true>(&sb, &lb), ind, "({a:?}, {b:?})");
+                        }
+                        assert_eq!(transposed_u8::<Lev, false>(&sb, &lb), lev, "({a:?}, {b:?})");
+                        assert_eq!(transposed_u8::<Lcs, false>(&sb, &lb), ind, "({a:?}, {b:?})");
                     }
                 }
             }
