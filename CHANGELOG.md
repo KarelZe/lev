@@ -11,6 +11,16 @@
 * affix early-exit, adaptive hash sizing, and banded loop peeling ⚡ ([#241](https://github.com/KarelZe/lev/issues/241)) ([8782bb7](https://github.com/KarelZe/lev/commit/8782bb74144bf51f56507fbe952a8285b3877c8e))
 * preallocate transcoded code units in the Rust API ⚡ ([cea86df](https://github.com/KarelZe/lev/commit/cea86dfb65670128f194fbd5122463809d693ca2))
 
+## [0.6.2](https://github.com/KarelZe/lev/compare/0.6.1...0.6.2) (2026-12-05)
+
+
+### Performance
+
+* keep 128 hash slots for single-word wide patterns ⚡ ([#277](https://github.com/KarelZe/lev/issues/277)) ([ef64f66](https://github.com/KarelZe/lev/commit/ef64f66e529556b08f2ee30f9d1e90ed66c7a7cf))
+* shorten the myers_step chain where the match mask is loaded ⚡ ([#289](https://github.com/KarelZe/lev/issues/289)) ([85daf5e](https://github.com/KarelZe/lev/commit/85daf5e2aa1ec96eb09d64598e9a3da2cbe1f235))
+* skip mbleven at an upper bound of 3 for patterns up to 32 units ⚡ ([#278](https://github.com/KarelZe/lev/issues/278)) ([89e0469](https://github.com/KarelZe/lev/commit/89e046983fbfd22c4d487f004082827a4ed68263))
+* tighten the Ukkonen band of long-pattern kernels ⚡ ([#276](https://github.com/KarelZe/lev/issues/276)) ([7fae551](https://github.com/KarelZe/lev/commit/7fae5511ad1339096ec5b2e70d402814a7bef9dd))
+
 ## [0.6.1](https://github.com/KarelZe/lev/compare/0.6.0...0.6.1) (2026-11-09)
 
 
