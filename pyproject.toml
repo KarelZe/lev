@@ -11,9 +11,17 @@ license = "MIT"
 license-files = ["LICENSE"]
 dynamic = ["version"]
 requires-python = ">=3.10"
-keywords = ["distance", "levenshtein", "strings"]
+keywords = [
+  "levenshtein",
+  "edit-distance",
+  "string-similarity",
+  "fuzzy",
+  "distance",
+  "strings",
+  "rust",
+]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -22,17 +30,24 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3.15",
   "Programming Language :: Python :: Free Threading :: 3 - Stable",
+  "Programming Language :: Rust",
   "Operating System :: OS Independent",
+  "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
   "Intended Audience :: Science/Research",
   "Topic :: Scientific/Engineering",
-  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Text Processing",
+  "Topic :: Text Processing :: Linguistic",
+  "Typing :: Typed",
 ]
 
 dependencies = []
 
 [project.urls]
-"Homepage" = "https://github.com/KarelZe/lev"
+"Homepage" = "https://karelze.github.io/lev/"
+"Documentation" = "https://karelze.github.io/lev/api/"
+"Source" = "https://github.com/KarelZe/lev"
+"Changelog" = "https://github.com/KarelZe/lev/blob/main/CHANGELOG.md"
 "Bug Tracker" = "https://github.com/KarelZe/lev/issues"
 
 [dependency-groups]
