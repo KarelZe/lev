@@ -1,0 +1,25 @@
+name: Performance report
+description: lev is slower than expected, slower than another library, or slower than an earlier version.
+labels: [performance]
+body:
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Inputs
+      description: The strings you compare, or how they are generated (lengths, alphabet, how similar they are).
+    validations:
+      required: true
+  - type: textarea
+    id: timings
+    attributes:
+      label: Timings
+      description: The benchmark code and its numbers for lev and the version or library you compare against.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: lev version, OS, CPU model and Python version.
+    validations:
+      required: true

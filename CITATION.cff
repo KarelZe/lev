@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use lev in your work, please cite it as below."
+type: software
+title: "lev: An extremely fast Levenshtein distance for Python and Rust"
+abstract: >-
+  lev computes the Levenshtein distance and an LCS-based similarity ratio
+  with bit-parallel kernels written in Rust, for Python and Rust.
+authors:
+  - family-names: Bilz
+    given-names: Markus
+repository-code: "https://github.com/KarelZe/lev"
+url: "https://karelze.github.io/lev/"
+license: MIT
+keywords:
+  - levenshtein
+  - edit distance
+  - string similarity
+  - rust
+  - python

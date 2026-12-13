@@ -1,0 +1,28 @@
+name: Bug report
+description: A wrong result, a crash or a build problem.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: A minimal example, the output you got and the output you expected.
+      placeholder: |
+        import lev
+        lev.distance("kitten", "sitting")  # got 4, expected 3
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: lev version
+      description: Output of `python -c "import importlib.metadata as m; print(m.version('lev-rs'))"`, or the crate version.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: OS, CPU and Python version, for example "Ubuntu 24.04, x86-64, CPython 3.13".
+    validations:
+      required: true
