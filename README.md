@@ -1,6 +1,21 @@
 # lev
 
+[![PyPI](https://img.shields.io/pypi/v/lev-rs)](https://pypi.org/project/lev-rs/)
+[![Python versions](https://img.shields.io/pypi/pyversions/lev-rs)](https://pypi.org/project/lev-rs/)
+[![crates.io](https://img.shields.io/crates/v/lev-rs)](https://crates.io/crates/lev-rs)
+[![Test](https://github.com/KarelZe/lev/actions/workflows/test.yml/badge.svg)](https://github.com/KarelZe/lev/actions/workflows/test.yml)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/KarelZe/lev)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/KarelZe/lev/blob/main/LICENSE)
+
 `lev` is an extremely fast Python library for comparing strings, written in Rust. 🦀 It computes the [Levenshtein distance](https://en.wikipedia.org/wiki/Levenshtein_distance) and a similarity ratio based on the [longest common subsequence](https://en.wikipedia.org/wiki/Longest_common_subsequence).
+
+In the [benchmarks](https://github.com/KarelZe/lev#benchmarks) below, `lev` is 2 to 4 times faster than the next fastest library, rapidfuzz or polyleven.
+
+- **Fast on any text:** bit-parallel kernels for ASCII, accented Latin, CJK and emoji, with SIMD paths for ARM and x86-64.
+- **Drop-in ratio:** `lev.ratio` returns the same values as `rapidfuzz.fuzz.ratio(s1, s2) / 100` and `Levenshtein.ratio`.
+- **No dependencies:** prebuilt wheels for Python 3.10 to 3.15 on Linux, macOS and Windows.
+- **Free-threading ready:** wheels for free-threaded Python 3.13t and later.
+- **Also in Rust:** the same code is published as the [`lev-rs`](https://crates.io/crates/lev-rs) crate.
 
 ## Installation
 
@@ -29,8 +44,6 @@ lev.ratio("kitten", "sitting")  # 0.615...
 lev.ratio("abc", "xyz")  # 0.0
 lev.ratio("", "")  # 1.0
 ```
-
-`lev.ratio` returns the same values as `rapidfuzz.fuzz.ratio(s1, s2) / 100` and `Levenshtein.ratio`.
 
 See the [API Reference](https://karelze.github.io/lev/api/) for details.
 
@@ -67,27 +80,6 @@ Each plot shows the total time for 1,000 calls (lower is better).
   <img alt="ASCII benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_ascii_light.svg">
 </picture>
 
-### Latin-1
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_latin_1_dark.svg">
-  <img alt="Latin-1 benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_latin_1_light.svg">
-</picture>
-
-### CJK
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_cjk_dark.svg">
-  <img alt="CJK benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_cjk_light.svg">
-</picture>
-
-### Emoji
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_emoji_dark.svg">
-  <img alt="Emoji benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_emoji_light.svg">
-</picture>
-
 ### Realistic Text
 
 A short customer support message with a few natural typos.
@@ -96,6 +88,32 @@ A short customer support message with a few natural typos.
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_realistic_dark.svg">
   <img alt="Realistic text benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_realistic_light.svg">
 </picture>
+
+<details>
+<summary>Latin-1, CJK and emoji</summary>
+
+#### Latin-1
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_latin_1_dark.svg">
+  <img alt="Latin-1 benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_latin_1_light.svg">
+</picture>
+
+#### CJK
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_cjk_dark.svg">
+  <img alt="CJK benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_cjk_light.svg">
+</picture>
+
+#### Emoji
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_emoji_dark.svg">
+  <img alt="Emoji benchmark" src="https://raw.githubusercontent.com/KarelZe/lev/main/docs/assets/benchmark_emoji_light.svg">
+</picture>
+
+</details>
 
 ### Benchmark Scripts
 
