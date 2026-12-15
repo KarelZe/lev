@@ -154,7 +154,19 @@ v2! {
         short: &[T1],
         long: &[T2],
     ) -> usize {
-        crate::hyrro_multiword_direct_body::<K, ROWS, T1, T2>(short, long)
+        crate::hyrro_multiword_direct_body::<K, ROWS, true, T1, T2>(short, long)
+    }
+
+    /// [`crate::hyrro_multiword_transposed`] in this copy.
+    ///
+    /// # Safety
+    ///
+    /// The CPU must support x86-64-v2 target features.
+    pub(crate) unsafe fn hyrro_multiword_transposed<K: Kernel, const ROWS: usize>(
+        pattern: &[u8],
+        text: &[u8],
+    ) -> usize {
+        crate::hyrro_multiword_direct_body::<K, ROWS, false, u8, u8>(pattern, text)
     }
 
     /// [`crate::hyrro_multiword_hash`] in this copy.
