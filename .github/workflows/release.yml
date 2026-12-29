@@ -3,8 +3,10 @@ name: release
 # On every push to main, release-please opens or updates a release PR that
 # bumps Cargo.toml and CHANGELOG.md from the conventional commits since the
 # last release. Merging that PR tags the release and creates the GitHub
-# Release; the jobs below then build the wheels and publish them to PyPI,
-# and publish the crate to crates.io.
+# Release as a draft; the jobs below then build the wheels, publish them to
+# PyPI and the crate to crates.io, attach the wheels to the draft and publish
+# it. With release immutability enabled, a published release's assets and tag
+# are locked, so assets must be attached while the release is still a draft.
 # Everything lives in one workflow because tags created with GITHUB_TOKEN
 # do not trigger other workflows.
 on:
@@ -341,9 +343,11 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
+  # Runs last so the release only goes live once every package is out. A
+  # failed run leaves the draft mutable, and a re-run replaces its assets.
   github-release:
-    name: Attach wheels to GitHub Release
-    needs: [version, linux, windows, macos, sdist]
+    name: Publish — GitHub Release
+    needs: [version, publish-pypi, publish-crates-io]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -353,7 +357,14 @@ jobs:
           pattern: wheels-*
           merge-multiple: true
           path: dist
-      - run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+      # A published release is immutable, so a rebuild of one leaves it as is.
+      - run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft --repo "$GITHUB_REPOSITORY")" != true ]; then
+            echo "Release $TAG is already published"
+            exit 0
+          fi
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
