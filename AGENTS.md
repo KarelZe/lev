@@ -91,8 +91,9 @@ a test in `kernels/tests.rs` against the portable form or the DP oracle.
 - PRs are squash-merged, so the PR title becomes the commit on `main` and must be
   a conventional commit (checked by `.github/workflows/pr-title.yml`).
 - release-please keeps a release PR open that bumps `Cargo.toml` and `CHANGELOG.md`.
-  Merging it tags the release, creates the GitHub Release and publishes to PyPI
-  and crates.io.
+  Merging it tags the release, creates a draft GitHub Release and publishes to
+  PyPI and crates.io. The last job attaches the wheels and publishes the draft,
+  which makes it immutable: its assets and tag can no longer change.
 - Never bump versions or push tags by hand. To rebuild an existing release, run
   the `release` workflow manually with its tag.
 
